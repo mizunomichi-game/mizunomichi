@@ -10410,6 +10410,7 @@ const SKIN = (() => {
     anim = null,
     held = null,
     queued = null,
+    plan = [], // 指でたどった道のうち、水がまだ進んでいない分
     W = 0,
     H = 0,
     Z = 40,
@@ -10694,6 +10695,7 @@ const SKIN = (() => {
     pos = [s.x, s.y];
     tail = Array.from({ length: 7 }, () => [s.x, s.y]);
     anim = held = queued = arrow = null;
+    plan = [];
     ray = null;
     $('win').hidden = true;
     dirty = true;
@@ -10961,6 +10963,7 @@ const SKIN = (() => {
     if (anim) {
       if (anim.ice) return; // 氷が滑っている間の操作は受けつけない（一直線だけ）
       queued = d;
+      plan = [];
       return;
     }
     arrow = null;
@@ -10982,7 +10985,7 @@ const SKIN = (() => {
       guide = guide && guide[0] === d ? guide.slice(1) : '';
     } else guide = '';
     ray = null;
-    anim = { path: [[s.x, s.y], ...r.path], k: 0, v: s.t ? 7.5 : 13, r, ice: !s.t && r.path.length > 1 };
+    anim = { path: [[s.x, s.y], ...r.path], k: 0, v: s.t ? 10 : 16, r, ice: !s.t && r.path.length > 1 };
     if (s.t === 5)
       anim.two = [
         [s.x2, s.y2],
@@ -10995,6 +10998,7 @@ const SKIN = (() => {
     play(w);
     setTimeout(() => play('over'), 650);
     held = queued = null;
+    plan = [];
     const [a, b] = DIE[w];
     told = a + '。' + b;
     flash = w === 'na' || w === 'h2' ? 1 : 0.4;
@@ -11045,7 +11049,7 @@ const SKIN = (() => {
   function land() {
     if (!anim.r) {
       anim = null;
-      const d = queued;
+      const d = plan.shift()?.d || queued;
       queued = null;
       if (d) go(d);
       return;
@@ -11055,7 +11059,10 @@ const SKIN = (() => {
       old = s,
       slid = anim.ice;
     // 1回の操作で滑るのは1回。指やキーを押したままでも、止まった所で曲がらない
-    if (slid) an = held = queued = null;
+    if (slid) {
+      an = held = queued = null;
+      plan = [];
+    }
     let ev = anim.r.ev;
     if (die) {
       anim = null;
@@ -11098,6 +11105,7 @@ const SKIN = (() => {
     }
     if (ev === 'E') {
       held = queued = null;
+    plan = [];
       const r = rank(),
         isD = lv === D;
       let dt = '',
@@ -11137,8 +11145,9 @@ const SKIN = (() => {
     }
     if (guide) arrow = guide[0];
     if (anim) return;
-    const d = queued || held,
-      auto = !queued;
+    const mine = plan.shift()?.d || queued,
+      d = mine || held,
+      auto = !mine;
     queued = null;
     if (d) {
       if (auto && step(s, d, LV[lv]).die) {
@@ -11369,7 +11378,7 @@ const SKIN = (() => {
     if (pc && raw < 1 / 30 - 0.002) return;
     prev = now;
     // 止めている間は時間を進めない（光の台の5秒と水の動き）。last はゲームの中の時計
-    const dt = away ? 0 : Math.min(raw, 0.05),
+    const dt = away ? 0 : Math.min(raw, 0.12),
       T = last + dt;
     last = T;
     if (gl && !on3d) {
@@ -11408,7 +11417,7 @@ const SKIN = (() => {
         const low = lite ? 0.45 : Math.min(devicePixelRatio || 1, 1.5) * 0.8;
         calmT = bad ? 0 : calmT + slow;
         if (bad && !busy && q > low + 0.01) {
-          cap = Math.max(low, q * 0.88);
+          cap = Math.max(low, q * (m > 0.6 && !lite ? 0.72 : 0.88));
           raised = true;
           size();
           cnt = -8;
@@ -11422,6 +11431,7 @@ const SKIN = (() => {
       }
     }
     if (anim) {
+      if (anim.r && !anim.ice) anim.v = Math.max(anim.v, Math.min(12 + plan.length * 7, 40)); // 指に追いつく
       anim.k += dt * anim.v * (calm ? 3 : 1);
       const n = anim.path.length - 1,
         k = Math.min(anim.k, n),
@@ -11436,7 +11446,12 @@ const SKIN = (() => {
           b2 = anim.two[1];
         pos2 = [a2[0] + (b2[0] - a2[0]) * f2, a2[1] + (b2[1] - a2[1]) * f2];
       }
-      if (k >= n) land();
+      if (k >= n) {
+        const rest = anim.k - n,
+          ice = anim.ice;
+        land();
+        if (anim?.r && !anim.ice && !ice) anim.k = Math.min(rest, 0.9);
+      }
     }
     if (ray && !anim && !dead && $('win').hidden && !document.querySelector('dialog[open]') && ray.t > 0.5 && soak(s, LV[lv])) {
       ray.h += dt;
@@ -11707,25 +11722,77 @@ const SKIN = (() => {
   st.addEventListener('pointerdown', e => {
     if (e.target.closest('button') || !$('win').hidden) return;
     an = [e.clientX, e.clientY];
+    an.n = 0;
     moved = false;
     hold = '';
     st.setPointerCapture(e.pointerId);
   });
+  // 指が1マス分動くごとに、水も1マス。角を少し外しても、道にそって曲がる
   st.addEventListener('pointermove', e => {
-    if (anim?.ice) an = held = null;
-    if (!an) return;
-    const x = e.clientX - an[0],
-      y = e.clientY - an[1];
-    if (Math.max(Math.abs(x), Math.abs(y)) < 22) return;
-    moved = true;
-    an = [e.clientX, e.clientY];
-    const d = Math.abs(x) > Math.abs(y) ? (x > 0 ? 'R' : 'L') : y > 0 ? 'D' : 'U';
-    if (d === hold) return;
-    hold = '';
-    if (d !== held) {
-      held = d;
-      go(d);
+    if (anim?.ice) {
+      an = held = null;
+      plan = [];
     }
+    if (!an || dead) return;
+    const cell = Math.max(26, Math.min(Z, 52));
+    let x = (e.clientX - an[0]) / cell,
+      y = (e.clientY - an[1]) / cell;
+    held = null;
+    for (let c = 0; c < 12; c++) {
+      const need = an.n ? 0.62 : 0.36,
+        to = plan.length ? plan[plan.length - 1].n : anim?.r ? anim.r.n : s,
+        X1 = [x > 0 ? 'R' : 'L', Math.abs(x)],
+        Y1 = [y > 0 ? 'D' : 'U', Math.abs(y)],
+        two = X1[1] >= Y1[1] ? [X1, Y1] : [Y1, X1];
+      if (two[0][1] < need) break;
+      moved = true;
+      let ok = '';
+      for (const [d, v] of two) {
+        if (v < need * (d === two[0][0] ? 1 : 0.55)) continue;
+        if (d !== two[0][0] && DIR[d][0] === -DIR[an.d]?.[0] && DIR[d][1] === -DIR[an.d]?.[1]) continue; // 壁へなぞったとき、来た道へ戻らない
+        const r = adv(to, d);
+        // 続けてなぞっている間は、危ない所へは入らない。入るときは、指をはなしてから
+        if (!r.path.length || (r.die && (an.n || anim || plan.length))) continue;
+        ok = d;
+        if (anim) plan.push({ d, n: r.n });
+        else go(d);
+        const end = r.n.t !== to.t || r.ev === 'E' || r.die;
+        an.n++;
+        an.d = d;
+        if (d === 'R') x -= 1;
+        else if (d === 'L') x += 1;
+        else if (d === 'D') y -= 1;
+        else y += 1;
+        // 早めに進んだ分の差し引きで、反対へ戻らないように
+        x = d === 'R' ? Math.max(x, -0.45) : d === 'L' ? Math.min(x, 0.45) : x;
+        y = d === 'D' ? Math.max(y, -0.45) : d === 'U' ? Math.min(y, 0.45) : y;
+        // 横のぶれは、ためない
+        if (DIR[d][0]) y *= 0.6;
+        else x *= 0.6;
+        if (!to.t || !r.n.t || r.ev === 'E' || r.die) {
+          an = null; // 氷は、1回なぞると1回すべる
+          return;
+        }
+        if (end) {
+          x = y = 0;
+        }
+        break;
+      }
+      if (!ok) {
+        // 壁。余った分はためない（すぐ反対へ動かせるように）
+        if (!an.n && !anim) {
+          go(two[0][0]);
+          if (!an) return;
+          an.n = 1;
+        }
+        const m = need * 0.9;
+        x = Math.max(-m, Math.min(m, x));
+        y = Math.max(-m, Math.min(m, y));
+        break;
+      }
+    }
+    an[0] = e.clientX - x * cell;
+    an[1] = e.clientY - y * cell;
   });
   st.addEventListener('pointerup', e => {
     an = held = null;
@@ -11833,6 +11900,7 @@ const SKIN = (() => {
   $('hint').onclick = () => {
     if (anim || dead || !$('win').hidden) return;
     held = queued = null;
+    plan = [];
     const L = LV[lv];
     $('hn').textContent = lv === D ? '今日の一室' : L.n;
     $('hh').textContent = L.h;
