@@ -441,9 +441,9 @@ canvas {
 }
 #pad {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template: 'l u r' 50px 'l d r' 50px / 1fr 1fr 1fr;
   gap: 6px;
-  padding: 6px 12px 0;
+  padding: 8px 12px 0;
 }
 #pad[hidden] {
   display: none;
@@ -453,6 +453,28 @@ canvas {
   place-items: center;
   min-height: 50px;
   touch-action: none;
+}
+#pad [data-d='L'] {
+  grid-area: l;
+}
+#pad [data-d='R'] {
+  grid-area: r;
+}
+#pad [data-d='U'] {
+  grid-area: u;
+}
+#pad [data-d='D'] {
+  grid-area: d;
+}
+#pad button:active {
+  background: #e8d9b430;
+}
+/* 長く触っても、文字を選んだりメニューを出したりしない */
+body {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
 }
 #win {
   position: absolute;
@@ -558,7 +580,7 @@ nav #hint svg.i {
 }
 nav {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(6, 1fr);
   gap: 5px;
   padding: 0 12px 10px;
 }
@@ -892,6 +914,7 @@ h1 { font-size: 22px; font-weight: 400; letter-spacing: 0.12em; }
 #nd { height: 1px; border-radius: 0; background: var(--lit); box-shadow: 0 0 6px #e8d9b4a0; }
 #nums { font-size: 15px; } #nums b { font-weight: 400; letter-spacing: 0.06em; }
 nav #hint svg.i { width: 26px; height: 26px; } #hl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+#cross[aria-pressed='true'] { color: var(--lit); filter: drop-shadow(0 0 7px #e8d9b480); }
 nav .need { background: none; color: var(--lit); animation: q-breathe 1.8s ease-in-out infinite; }
 #ovw[aria-pressed='true'] { background: none; color: var(--lit); }
 .dot::after { width: 6px; height: 6px; right: 4px; top: 6px; border: 0; background: var(--lit); box-shadow: 0 0 9px 1px var(--lit); }
@@ -1123,6 +1146,8 @@ button.gems { min-height: 48px; padding: 0 12px; margin-right: 14px; } #dSkin .g
         <svg class="i" viewBox="0 0 24 24">
           <path d="M12 6c-2-2-5-2-8-2v14c3 0 6 0 8 2 2-2 5-2 8-2V4c-3 0-6 0-8 2zM12 6v14" />
         </svg></button
+      ><button id="cross" aria-label="十字キー" aria-pressed="false">
+        <svg class="i" viewBox="0 0 24 24"><path d="M9 3.500h6V9h5.500v6H15v5.500H9V15H3.500V9H9z" /></svg></button
       ><button id="set" aria-label="設定">
         <svg class="i" viewBox="0 0 24 24">
           <path d="M4 7h9M19 7h1M4 17h1M11 17h9" />
@@ -10055,6 +10080,12 @@ function makeSound(x) {
       for (let i = 0; i < 9; i++) drop(1300 - i * 85 + R() * 60, 0.13, i * 0.07, R() - 0.5, 0.4);
       up([31, 36, 43], 0.08, (n, t) => ice(n, 0.05, t + 0.2));
     },
+    // 離れた所で壁や扉が消えた：小さく砕ける音のあと、澄んだ鐘が上がる
+    gone(t0 = 0) {
+      for (let i = 0; i < 9; i++) hiss({ f: 1800 + R() * 3200, q: 5, d: 0.035, v: 0.13 * (1 - i / 12), a: 0.002, t: t0 + i * 0.028 + R() * 0.012, rev: 0.25 });
+      tone(170, { f2: 85, d: 0.22, v: 0.2, t: t0, rev: 0.2 });
+      up([36, 43, 48, 55], 0.085, (n, t) => bell(n, 0.12, t0 + t + 0.1, 1.9));
+    },
     sun() {
       up([31, 36, 40, 48], 0.07, (n, t) => bell(n, 0.07, t, 1.7));
       hiss({ f: 4500, f2: 8000, d: 0.6, v: 0.02, a: 0.2 });
@@ -10416,6 +10447,7 @@ const SKIN = (() => {
     anim = null,
     held = null,
     queued = null,
+    ring = null,
     soon = null, // 氷がすべっている間に、次になぞった向き
     plan = [], // 指でたどった道のうち、水がまだ進んでいない分
     W = 0,
@@ -10445,6 +10477,7 @@ const SKIN = (() => {
     arrow = null,
     ray = null,
     veil = null,
+    see = null, // 画面の外で何かが開いたとき、カメラがそこを見せて、水へ戻る
     rust = 1,
     hotv = 0,
     tv = 20,
@@ -10552,7 +10585,43 @@ const SKIN = (() => {
     const via = k === 0 && to && g[to[1]][to[0]] === 'j' ? lensAt(LV[lv], room(LV[lv], s.y)) : null;
     ray = { t: 0, h: 0, sz: 0, k, to, via, x: s.x, y: s.y };
     // 今の光で消えた壁は、光が届くまで見せておく
-    veil = to && s.g[to[1]][to[0]] === '.' ? { g, to, t: 0.55 } : null;
+    veil = to && s.g[to[1]][to[0]] === '.' ? { g, to, t: 0.55, light: 1 } : null;
+    if (veil) look2(to);
+  }
+  // 画面の外なら、カメラを向ける。lock の間の操作は1つだけ覚えて、あとで動かす
+  function look2(to, lock = true) {
+    if (wide || introT) return false; // 全体が見えている
+    // 全体表示から戻る途中でも、戻ったあとに見える範囲で決める
+    const v = H / Zp / 2,
+      ny = s.g.length,
+      mid = v * 2 >= ny - 0.7 ? ny / 2 : Math.max(v + 0.35, Math.min(ny - v - 0.35, pos[1] + 0.5));
+    if (Math.abs(to[1] + 0.5 - mid) < v - 0.7) return false;
+    see = { to, lock, t: 0, next: '' };
+    // なぞっていた指は、今の位置から数え直す（余りで逆へ戻らないように）
+    if (an) an.stale = an.wait = true;
+    if (lock) {
+      see.next = queued || '';
+      plan = [];
+      held = queued = null;
+    }
+    return true;
+  }
+  // 光のほかに、離れた扉が開いたとき（電気、スイッチ、ビーカーなど）
+  function opened(g, ev) {
+    if (veil) return;
+    let to = null,
+      full = false;
+    const at = [];
+    for (let y = 0; y < g.length; y++)
+      if (room(LV[lv], y) === room(LV[lv], s.y))
+        for (let x = 0; x < g[y].length; x++)
+          if (g[y][x] !== s.g[y][x] && s.g[y][x] === '.' && Math.abs(x - s.x) + Math.abs(y - s.y) > 1 && CLOSED.includes(g[y][x])) at.push([x, y]);
+    if (at.length) to = at[0];
+    else if (ev === 'full' && (to = find(s.g, 'R', s.y))) full = true;
+    if (to && look2(to)) {
+      veil = { g, to, t: 0.35, full };
+      dirty = true;
+    }
   }
   function soaked() {
     const r = adv(s, 'W');
@@ -10565,7 +10634,12 @@ const SKIN = (() => {
     dirty = true;
     say(SAY[r.ev]);
     play(r.ev);
+    play('gone', 0.25);
     found(r.ev);
+    if (see) {
+      see.t = 0;
+      see.done = true;
+    }
     if (!calm && to)
       for (let i = 0; i < 46; i++) {
         const a = Math.random() * 7,
@@ -10690,6 +10764,7 @@ const SKIN = (() => {
     }
     $('opad').checked = pad;
     $('pad').hidden = !pad;
+    $('cross').setAttribute('aria-pressed', pad);
     $('ovw').setAttribute('aria-label', wide ? '近くで見る' : '全体を見る');
     $('ovw').setAttribute('aria-pressed', wide);
   }
@@ -10701,7 +10776,7 @@ const SKIN = (() => {
     if (s.t === 5) pos2 = [s.x2, s.y2];
     pos = [s.x, s.y];
     tail = Array.from({ length: 7 }, () => [s.x, s.y]);
-    anim = held = queued = arrow = soon = null;
+    anim = held = queued = arrow = soon = see = veil = ring = null;
     plan = [];
     ray = null;
     $('win').hidden = true;
@@ -10741,7 +10816,8 @@ const SKIN = (() => {
     Z = Math.exp(Math.log(Zp) * (1 - e) + Math.log(Zo) * e);
     const ny = s.g.length,
       v = H / Z / 2,
-      ty = v * 2 >= ny - 0.7 ? ny / 2 : Math.max(v + 0.35, Math.min(ny - v - 0.35, pos[1] + 0.5));
+      ty = v * 2 >= ny - 0.7 ? ny / 2 : Math.max(v + 0.35, Math.min(ny - v - 0.35, (see ? see.to[1] : pos[1]) + 0.5));
+    if (see) see.near = Math.abs(ty - cam[1]) < 0.6;
     cam[1] = k === 1 ? ty : cam[1] + (ty - cam[1]) * k;
     if (zoom > 0.01 && k < 1) cam[1] += (ty - cam[1]) * 0.3;
     ox = W / 2 - (s.g[0].length / 2) * Z;
@@ -10967,6 +11043,13 @@ const SKIN = (() => {
   };
   function go(d) {
     if (!$('win').hidden || dead) return;
+    if (see) {
+      if (see.lock) {
+        see.next = d;
+        return;
+      }
+      see = null;
+    }
     if (anim) {
       if (anim.ice) return; // 氷が滑っている間の操作は受けつけない（一直線だけ）
       queued = d;
@@ -11110,6 +11193,7 @@ const SKIN = (() => {
       if (HIT[hit]) say(HIT[hit]);
     }
     shine(old.g);
+    if (ev !== 'E') opened(old.g, ev);
     if (s.t !== was) {
       hold = held || hold;
       held = null;
@@ -11155,7 +11239,7 @@ const SKIN = (() => {
       return;
     }
     if (guide) arrow = guide[0];
-    if (anim) return;
+    if (anim || see?.lock) return;
     const mine = plan.shift()?.d || queued,
       d = mine || held,
       auto = !mine;
@@ -11487,16 +11571,31 @@ const SKIN = (() => {
       if (ray.h >= WAIT) soaked();
     }
     if (!$('top')?.open) introT = Math.max(introT - dt, 0);
-    if (veil && ((veil.t -= dt) <= 0 || !ray)) {
+    // 3秒当てる相手が画面の外なら、待っている間そこを映す
+    if (ray?.to && !see && !veil && !anim && ray.t > 0.5 && ray.h > 0.15 && soak(s, LV[lv])) look2(ray.to, false);
+    if (see) see.t += dt;
+    if (veil && ((veil.light && !ray) || ((veil.t -= dt) <= 0 && (!see || see.near || see.t > 1.6)))) {
       const [vx, vy] = veil.to;
-      if (ray && !calm)
-        for (let i = 0; i < 26; i++) {
-          const a = Math.random() * 6.3, v = 0.4 + Math.random() * 1.8;
-          bits.push({ x: vx + (Math.random() - 0.5) * 0.6, y: vy + (Math.random() - 0.5) * 0.6, vx: Math.cos(a) * v, vy: Math.sin(a) * v, l: 1, r: 0.02 + Math.random() * 0.04, col: '255,236,180', puff: i % 4 === 0 });
+      if (!calm)
+        for (let i = 0; i < 44; i++) {
+          const a = Math.random() * 6.3, v = 0.5 + Math.random() * 2.4;
+          bits.push({ x: vx + (Math.random() - 0.5) * 0.7, y: vy + (Math.random() - 0.5) * 0.7, vx: Math.cos(a) * v, vy: Math.sin(a) * v, l: 1.15, r: 0.025 + Math.random() * 0.05, col: veil.light ? '255,236,180' : '225,238,248', puff: i % 4 === 0 });
         }
+      ring = { at: veil.to, t: 0 };
+      play('gone');
       veil = null;
       dirty = true;
+      if (see) {
+        see.t = 0;
+        see.done = true;
+      }
     }
+    // 開いた所を少し見せてから、水へ戻る。次の操作があれば、すぐ戻る
+    if (see?.done && see.t > (see.next ? 0.45 : 0.85)) {
+      const d = see.next;
+      see = null;
+      if (d) go(d);
+    } else if (see && !see.done && !veil && !(ray?.to && soak(s, LV[lv]))) see = null;
     const zt = wide || introT ? 1 : 0;
     zoom += Math.sign(zt - zoom) * Math.min(Math.abs(zt - zoom), dt * (calm ? 99 : 1.7));
     aim(1 - Math.exp(-dt * 7));
@@ -11531,8 +11630,8 @@ const SKIN = (() => {
           gl.back(
             s.g
               .map((r, y) => {
-                if (veil) r = [...r].map((c, x) => (c === '.' && 'WXt'.includes(veil.g[y][x]) ? veil.g[y][x] : c)).join('');
-                if (r.includes('R') && near(y, T)) r = r.replace(/R/g, 'O');
+                if (veil) r = [...r].map((c, x) => (c === '.' && c !== veil.g[y][x] && CLOSED.includes(veil.g[y][x]) ? veil.g[y][x] : c)).join('');
+                if (r.includes('R') && !veil?.full && near(y, T)) r = r.replace(/R/g, 'O');
                 r = r.replace(/U/g, '⓪').replace(/[1-4]/g, q => '⓪①②③④⑤'[Math.round((q / T) * 5)]);
                 return r;
               })
@@ -11718,6 +11817,15 @@ const SKIN = (() => {
       c.fillRect(0, 0, W, H);
       flash = Math.max(0, flash - dt * 2.2);
     }
+    // 開いた所に、光の輪が1つ広がる
+    if (ring && (ring.t += dt) < 0.9) {
+      const k = ring.t / 0.9;
+      c.strokeStyle = `rgba(255,240,200,${0.85 * (1 - k)})`;
+      c.lineWidth = 2.5 * (1 - k) + 0.5;
+      c.beginPath();
+      c.arc(X(ring.at[0]), Y(ring.at[1]), Z * (0.35 + 1.1 * Math.sqrt(k)), 0, 7);
+      c.stroke();
+    } else ring = null;
     bits = bits.filter(b => (b.l -= dt * (b.puff ? 0.9 : 1.7)) > 0);
     for (const b of bits) {
       b.x += b.vx * dt * b.l;
@@ -11745,9 +11853,27 @@ const SKIN = (() => {
   // 指が1マス分動くごとに、水も1マス。角を少し外しても、道にそって曲がる
   const follow = (px, py, up) => {
     if (!an || dead) return;
+    if (an.stale) {
+      an.stale = false;
+      [an[0], an[1]] = [px, py];
+      return;
+    }
     const cell = Math.max(26, Math.min(Z, 52));
     let x = (px - an[0]) / cell,
       y = (py - an[1]) / cell;
+    if (see) {
+      const far = Math.max(Math.abs(x), Math.abs(y));
+      if (far > (up ? 0.2 : an.wait ? 0.9 : 0.36)) {
+        const d = Math.abs(x) > Math.abs(y) ? (x > 0 ? 'R' : 'L') : y > 0 ? 'D' : 'U';
+        // 続けてなぞっている指では、ゲームオーバーになる向きは覚えない
+        if (!(an.n && adv(s, d).die)) go(d);
+        if (!an) return;
+        an.n = 1;
+        an.wait = true;
+        [an[0], an[1]] = [px, py];
+      }
+      return;
+    }
     if (anim?.ice) {
       if (an.wait) [an[0], an[1]] = [px, py];
       else if (Math.max(Math.abs(x), Math.abs(y)) > (up ? 0.2 : 0.36)) {
@@ -11858,21 +11984,23 @@ const SKIN = (() => {
         `<button data-d="${d}" aria-label="${'左上下右'[i]}"><svg class="i" viewBox="0 0 24 24"><path d="M5 15l7-7 7 7" transform="rotate(${[270, 0, 180, 90][i]} 12 12)"/></svg></button>`,
     )
     .join('');
+  // 十字キーは、1回押すと1マスだけ。押したままでも続けては進まない（氷は、いつもどおりすべる）
+  const tap = d => {
+    if (dead || !$('win').hidden) return;
+    held = null;
+    if (anim?.ice) soon = { d, t: performance.now() };
+    else if (anim?.r && !see) {
+      const r = adv(plan.length ? plan[plan.length - 1].n : anim.r.n, d);
+      if (r.path.length && !r.die && plan.length < 6) plan.push({ d, n: r.n });
+    } else go(d);
+  };
   $('pad').addEventListener('pointerdown', e => {
     const b = e.target.closest('button');
-    if (b) {
-      held = b.dataset.d;
-      go(held);
-    }
+    if (b) tap(b.dataset.d);
   });
-  for (const n of ['pointerup', 'pointerleave', 'pointercancel'])
-    $('pad').addEventListener(n, () => {
-      held = null;
-      hold = '';
-    });
   $('pad').addEventListener('click', e => {
     const b = e.target.closest('button');
-    if (b && e.detail === 0) go(b.dataset.d);
+    if (b && e.detail === 0) tap(b.dataset.d);
   });
   $('undo').onclick = () => {
     if (!hist.length || dead || !$('win').hidden) return;
@@ -12143,11 +12271,14 @@ const SKIN = (() => {
     save();
     hud();
   };
-  $('opad').onchange = e => {
-    pad = e.target.checked;
+  const setPad = v => {
+    pad = v;
     save();
     hud();
+    size();
   };
+  $('opad').onchange = e => setPad(e.target.checked);
+  $('cross').onclick = () => setPad(!pad);
   for (const d of document.querySelectorAll('dialog'))
     d.addEventListener('click', e => {
       if (e.target === d || e.target.closest('[data-x]')) d.close();
