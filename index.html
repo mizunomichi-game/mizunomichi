@@ -11401,25 +11401,24 @@ const SKIN = (() => {
   }
   // 記号の札を出す面：101面からと、粉のある今日の1問
   const chemical = () => lv >= 100 && (lv < D || LV[lv].g.some(r => /[bclq]/.test(r)));
-  // 化学の記号の札。赤は酸、緑はアルカリ、水色は泡、白は濁り
-  function sign(t, k, x, y, z = 1) {
-    const f = Math.max(Z * 0.25, 10) * z,
-      [fg, bg] = { a: ['#fff', '#a3203a'], b: ['#fff', '#0f6b4c'], g: ['#06222e', '#a9e4f5'], w: ['#1b1b1b', '#f4f1e6'], v: ['#fff', '#4a3c96'], n: ['#f1e6c8', '#15130ef0'] }[k];
-    c.font = `700 ${f}px "Zen Kaku Gothic New",system-ui,sans-serif`;
-    c.textAlign = 'center';
+  // 化学の記号。小さな白い字を、物の横に薄く置く（side：1 右、-1 左、0 まん中）
+  function sign(t, x, y, side = 1, a = 0.72, z = 1) {
+    const f = Math.max(Z * 0.23, 9) * z;
+    c.save();
+    c.globalAlpha *= a;
+    c.font = `500 ${f}px "Zen Kaku Gothic New",system-ui,sans-serif`;
+    c.textAlign = 'left';
     c.textBaseline = 'middle';
-    const w = c.measureText(t).width + f * 0.7,
-      h = f * 1.45;
-    if (z > 1.2) x = Math.max(w / 2 + 8, Math.min(W - w / 2 - 8, x)); // 長い式は、画面の端で切れないように
-    c.beginPath();
-    c.roundRect(x - w / 2, y - h / 2, w, h, f * 0.35);
-    c.fillStyle = bg;
-    c.fill();
-    c.lineWidth = 1;
-    c.strokeStyle = '#0009';
-    c.stroke();
-    c.fillStyle = fg;
-    c.fillText(t, x, y + f * 0.06);
+    const w = c.measureText(t).width;
+    x += side > 0 ? Z * 0.4 : side < 0 ? -Z * 0.4 - w : -w / 2;
+    x = Math.max(4, Math.min(W - w - 4, x));
+    // 明るい石の上でも読めるように、字のまわりだけ少し暗くする
+    c.shadowColor = '#000';
+    c.shadowBlur = f * 0.45 * c.getTransform().a;
+    c.fillStyle = '#fff';
+    c.fillText(t, x, y);
+    c.fillText(t, x, y);
+    c.restore();
   }
   // a→bへ、幅がw1→w2に変わる光の帯
   function beam(a, b, w1, w2, col, al) {
@@ -11761,10 +11760,16 @@ const SKIN = (() => {
         if (Math.hypot(pos[0] - x, pos[1] - y) < 0.6) return;
         if (Z < 22 || Y(y) < -Z || Y(y) > H + Z) return;
         if (chem && MARK[ch]) {
-          // 2つの札は、どちらでもひらくという意味
-          const [t1, k1, t2, k2] = MARK[ch];
-          sign(t1, k1, X(x), Y(y) + Z * (t2 ? -0.2 : 'bclNqYA'.includes(ch) ? 0.3 : 0));
-          if (t2) sign(t2, k2, X(x), Y(y) + Z * 0.2);
+          // 2つ並ぶのは、どちらでもひらくという意味。横が壁の側に置いて、道をふさがない
+          const [t1, , t2] = MARK[ch],
+            m = lensAt(LV[lv], room(LV[lv], y)),
+            wall = (a, b) => s.g[b]?.[a] === '#' && !(m && m[0] === a && m[1] === b),
+            side = wall(x + 1, y) ? 1 : wall(x - 1, y) ? -1 : 0,
+            up = side ? 0 : wall(x, y - 1) ? -0.66 : wall(x, y + 1) ? 0.62 : -0.5;
+          if (side) {
+            sign(t1, X(x), Y(y) - (t2 ? Z * 0.14 : 0), side);
+            if (t2) sign(t2, X(x), Y(y) + Z * 0.14, side);
+          } else sign(t2 ? `${t1}  ${t2}` : t1, X(x), Y(y) + Z * up, 0);
         }
         if (ch === 'U' || (ch >= '1' && ch <= '4'))
           text(`${ch === 'U' ? 0 : ch * 10}/${LV[lv].c * 10}`, X(x), Y(y) + Z * 0.36, 0.22, '#10262e', '#ffffffee');
@@ -11779,16 +11784,16 @@ const SKIN = (() => {
       const px = X(pos[0]),
         py = Y(pos[1]);
       if (s.t === 5) {
-        sign('H₂', 'n', px, py - Z * 0.5);
-        if (pos2) sign('O₂', 'n', X(pos2[0]), Y(pos2[1]) - Z * 0.5);
+        sign('H₂', px, py - Z * 0.2, 1, 0.9);
+        if (pos2) sign('O₂', X(pos2[0]), Y(pos2[1]) - Z * 0.2, 1, 0.9);
       } else if (s.t !== 3) {
         const on = [HOLD[s.k || 0], s.a && ['NaCl', 'n'], s.c1 && ['◆Al', 'v']].filter(Boolean);
-        on.forEach((v, i) => sign(...v, px, py - Z * (0.52 + i * 0.36), 1.1));
+        on.forEach((v, i) => sign(v[0], px, py - Z * (0.22 - i * 0.27), 1, 0.9));
       }
       if (react && (react.t += dt) < 2.4) {
         c.save();
         c.globalAlpha = Math.min(react.t * 6, 1, (2.4 - react.t) * 2);
-        sign(react.s, 'n', px, py - Z * 1.35 < 18 ? py + Z * 0.85 : py - Z * 1.35, 1.35);
+        sign(react.s, px, py - Z * 0.75 < 14 ? py + Z * 0.75 : py - Z * 0.75, 0, 0.95, 1.25);
         c.restore();
       } else react = null;
     }
