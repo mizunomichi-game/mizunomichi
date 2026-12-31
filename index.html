@@ -8876,8 +8876,8 @@ const INFO = {
   q: '生石灰（CaO）。水が触れると煮え立ち、OH⁻が溶ける。一度だけ。',
   u: '尿素。水が触れると冷えて、凍る。塩水は凍らない。一度だけ。',
   x: '冷えた管。真水は凍らないまま、0度より冷える。壁にぶつかると凍る。',
-  A: 'ミョウバン。煮えた真水に溶ける。冷えると、結晶の鍵になる。',
-  K: '結晶の鍵穴。ミョウバンの結晶を持っていると、ひらく。',
+  A: 'ミョウバン（Al³⁺）。煮えた真水に溶ける。冷えると、結晶（◆Al）の鍵になる。',
+  K: '結晶の鍵穴。ミョウバンの結晶（◆Al）を持っていると、ひらく。',
   Y: 'レモン電池。H⁺の水で動き、電池の扉がひらく。',
   v: '動いているレモン電池。',
   T: '電池の扉。レモン電池が動くと、ひらく。',
@@ -8886,7 +8886,7 @@ const INFO = {
   n: 'ひびの壁。火花の爆発で、くずれる。',
   h: '排水溝。水で通ると、落ちて終わり。氷か霧なら渡れる。',
 };
-// 迷路に重ねる化学の記号（101面から）。a 酸 b アルカリ g 泡 w 濁り n そのほか
+// 迷路に重ねる化学の記号（101面から）。a 酸 b アルカリ g 泡 w 濁り v ミョウバン n そのほか
 // 粉には「溶けると出る物」、扉などには「ひらくのに要る物」を書く
 const MARK = {
   b: ['HCO₃⁻', 'b'],
@@ -8900,8 +8900,10 @@ const MARK = {
   Y: ['H⁺', 'a'],
   m: ['CO₂', 'g'],
   s: ['CaCO₃', 'w'],
+  A: ['Al³⁺', 'v'],
+  K: ['◆Al', 'v'],
 };
-const HOLD = [null, ['HCO₃⁻', 'b'], ['H⁺', 'a'], ['CO₂', 'g'], ['OH⁻', 'b'], ['CaCO₃', 'w'], null];
+const HOLD = [null, ['HCO₃⁻', 'b'], ['H⁺', 'a'], ['CO₂', 'g'], ['OH⁻', 'b'], ['CaCO₃', 'w'], ['Al³⁺', 'v']];
 const REACT = {
   b2: 'H⁺ ＋ HCO₃⁻ → CO₂',
   c1: 'H⁺ ＋ HCO₃⁻ → CO₂',
@@ -8916,6 +8918,7 @@ const REACT = {
   q1: 'OH⁻ ＋ HCO₃⁻ → CaCO₃',
   q2: 'H⁺ ＋ OH⁻ → 水',
   q3: 'OH⁻ ＋ CO₂ → CaCO₃',
+  al: 'Al³⁺ → ◆Al（結晶）',
   e: '2H₂O → 2H₂ ＋ O₂',
   merge: '2H₂ ＋ O₂ → 2H₂O',
 };
@@ -9216,7 +9219,7 @@ void main(){
     c=mix(c,c*(id==54?vec3(.20,.13,.08):vec3(.30,.32,.36)),smoothstep(.36,.25,r)*(id==54?.80:.72));
     c+=k*(max(sun,max(ray,dot_))*(.85+.15*sin(uT*3.))+ring*.85+exp(-r*9.)*.22);
     if(id==56){float s=dot(q,vec2(.62,.785)),w=fract(dot(q,vec2(.785,-.62))*6.5);c+=vec3(.75,.88,1.)*smoothstep(.36,.5,abs(w-.5)+.0)*smoothstep(.12,.0,abs(fract(s*.8-uT*.45)-.5))*.35*smoothstep(.44,.40,max(abs(q.x),abs(q.y)));}}
-  if(id==57){float r=length(q),a=atan(q.y,q.x);c+=clamp(.5+.6*cos(a+uT*.6+vec3(0.,-2.1,2.1)),0.,1.)*smoothstep(.035,.0,abs(r-.30))*.75;} // 虫眼鏡：虹の光を受ける印
+  if(id==57){vec2 k=q+vec2(0,.156);float r=length(k),a=atan(k.y,k.x);c+=clamp(.5+.6*cos(a+uT*.6+vec3(0.,-2.1,2.1)),0.,1.)*smoothstep(.035,.0,abs(r-.30))*.75;} // 虫眼鏡：虹の光を受ける印
   if(id==14){float y=q.y+(vn(vec2(q.x*16.,floor(uT*18.)))-.5)*.22*(1.-pow(abs(q.x)/.27,2.));float a=step(abs(q.x),.27);c+=a*(vec3(.5,.8,1.)*smoothstep(.022,.0,abs(y))+vec3(.1,.35,.9)*exp(-abs(y)*18.)*.7);}
   // しずく（置いてある水）
   float s0=dr(p+vec2(-.045,-.055));c*=1.-.32*smoothstep(.05,-.08,s0);
@@ -10611,9 +10614,9 @@ const SKIN = (() => {
           ? find(g, 'W', s.y) || find(g, 'w', s.y)
           : k === 0
             ? find(g, 'X', s.y) || find(g, 'j', s.y)
-            : w
-              ? null
-              : find(g, 't', s.y);
+            : s.t === 3
+              ? find(g, 't', s.y)
+              : null; // 沸騰した水と濁った水では、光は散って、どこにも届かない
     const via = k === 0 && to && g[to[1]][to[0]] === 'j' ? lensAt(LV[lv], room(LV[lv], s.y)) : null;
     ray = { t: 0, h: 0, sz: 0, k, to, via, x: s.x, y: s.y };
     // 今の光で消えた壁は、光が届くまで見せておく
@@ -11228,7 +11231,7 @@ const SKIN = (() => {
     if (chemical()) {
       // 石灰岩、電気分解、火花は出来事の名前で、粉は「粉と、前に溶けていた物」で引く
       const on = old.g[s.y][s.x],
-        e = REACT[['k', 'e', 'merge'].includes(ev) ? ev : 'bclq'.includes(on) && ((s.k || 0) !== (old.k || 0) || s.g[s.y][s.x] !== on) ? on + (old.k || 0) : ''];
+        e = REACT[s.c1 && !old.c1 ? 'al' : ['k', 'e', 'merge'].includes(ev) ? ev : 'bclq'.includes(on) && ((s.k || 0) !== (old.k || 0) || s.g[s.y][s.x] !== on) ? on + (old.k || 0) : ''];
       if (e) react = { s: e, t: 0 };
     }
     if (ev !== 'E') opened(old.g, ev);
@@ -11382,6 +11385,7 @@ const SKIN = (() => {
       });
     }
   }
+  const LIFT = 0.156; // 壁の上の物（虫眼鏡）は、壁の高さの分だけ奥にずれて見える（gl.js の TI と同じ見下ろし方）
   const X = x => ox + (x + 0.5) * Z,
     Y = y => oy + (y + 0.5) * Z;
   function text(t, x, y, k, f, b) {
@@ -11400,7 +11404,7 @@ const SKIN = (() => {
   // 化学の記号の札。赤は酸、緑はアルカリ、水色は泡、白は濁り
   function sign(t, k, x, y, z = 1) {
     const f = Math.max(Z * 0.25, 10) * z,
-      [fg, bg] = { a: ['#fff', '#a3203a'], b: ['#fff', '#0f6b4c'], g: ['#06222e', '#a9e4f5'], w: ['#1b1b1b', '#f4f1e6'], n: ['#f1e6c8', '#15130ef0'] }[k];
+      [fg, bg] = { a: ['#fff', '#a3203a'], b: ['#fff', '#0f6b4c'], g: ['#06222e', '#a9e4f5'], w: ['#1b1b1b', '#f4f1e6'], v: ['#fff', '#4a3c96'], n: ['#f1e6c8', '#15130ef0'] }[k];
     c.font = `700 ${f}px "Zen Kaku Gothic New",system-ui,sans-serif`;
     c.textAlign = 'center';
     c.textBaseline = 'middle';
@@ -11469,7 +11473,7 @@ const SKIN = (() => {
       const a = [X(ray.x), Y(ray.y)],
         p = Math.min(ray.t / 0.45, 1),
         to = ray.to ? [X(ray.to[0]), Y(ray.to[1])] : [a[0] + Z * 1.6, a[1] + Z * 2.1],
-        m = ray.via && [X(ray.via[0]), Y(ray.via[1])],
+        m = ray.via && [X(ray.via[0]), Y(ray.via[1]) - Z * LIFT],
         e0 = m || to,
         e = [a[0] + (e0[0] - a[0]) * p, a[1] + (e0[1] - a[1]) * p],
         L = Math.hypot(e0[0] - a[0], e0[1] - a[1]);
@@ -11759,7 +11763,7 @@ const SKIN = (() => {
         if (chem && MARK[ch]) {
           // 2つの札は、どちらでもひらくという意味
           const [t1, k1, t2, k2] = MARK[ch];
-          sign(t1, k1, X(x), Y(y) + Z * (t2 ? -0.2 : 'bclNqY'.includes(ch) ? 0.3 : 0));
+          sign(t1, k1, X(x), Y(y) + Z * (t2 ? -0.2 : 'bclNqYA'.includes(ch) ? 0.3 : 0));
           if (t2) sign(t2, k2, X(x), Y(y) + Z * 0.2);
         }
         if (ch === 'U' || (ch >= '1' && ch <= '4'))
@@ -11778,13 +11782,13 @@ const SKIN = (() => {
         sign('H₂', 'n', px, py - Z * 0.5);
         if (pos2) sign('O₂', 'n', X(pos2[0]), Y(pos2[1]) - Z * 0.5);
       } else if (s.t !== 3) {
-        const on = [HOLD[s.k || 0], s.a && ['NaCl', 'n']].filter(Boolean);
+        const on = [HOLD[s.k || 0], s.a && ['NaCl', 'n'], s.c1 && ['◆Al', 'v']].filter(Boolean);
         on.forEach((v, i) => sign(...v, px, py - Z * (0.52 + i * 0.36), 1.1));
       }
       if (react && (react.t += dt) < 2.4) {
         c.save();
         c.globalAlpha = Math.min(react.t * 6, 1, (2.4 - react.t) * 2);
-        sign(react.s, 'n', px, Math.max(22, py - Z * 1.35), 1.35);
+        sign(react.s, 'n', px, py - Z * 1.35 < 18 ? py + Z * 0.85 : py - Z * 1.35, 1.35);
         c.restore();
       } else react = null;
     }
@@ -12165,7 +12169,7 @@ const SKIN = (() => {
         (limit(lv) ? `、残り${Math.max(limit(lv) - hist.length, 0)}手` : '');
     }
     $('ht').hidden = true;
-    $('hs').textContent = [s.a && '塩', ['', '重曹 HCO₃⁻', 'クエン酸 H⁺', '泡の水 CO₂', '石灰 OH⁻', '白い濁り CaCO₃', 'ミョウバン'][s.k || 0], s.z && '帯電', s.c1 && '結晶'].filter(Boolean).join('　');
+    $('hs').textContent = [s.a && '塩', ['', '重曹 HCO₃⁻', 'クエン酸 H⁺', '泡の水 CO₂', '石灰 OH⁻', '白い濁り CaCO₃', 'ミョウバン Al³⁺'][s.k || 0], s.z && '帯電', s.c1 && '結晶 ◆Al'].filter(Boolean).join('　');
     const at = {};
     s.g.forEach((r, y) =>
       [...r].forEach((ch, x) => {
@@ -12173,7 +12177,7 @@ const SKIN = (() => {
         if (INFO[ch] && !at[ch]) at[ch] = [x, y];
         if (ch === 'j' && !at.M) {
           const m = lensAt(L, room(L, y));
-          if (m) at.M = m;
+          if (m) at.M = [m[0], m[1] - LIFT];
         }
       }),
     );
